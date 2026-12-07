@@ -3,6 +3,7 @@
 MGT 8040 Data Mining, Group 7. Run with:  streamlit run app.py
 """
 from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import altair as alt
 import numpy as np
@@ -24,6 +25,7 @@ PERSONA_COLORS = [ORANGE, RED, GREEN, GREY]
 HOUR_HIT = {5: (38, 1.0), 6: (24, 1.0), 7: (19, .947), 8: (57, .877), 9: (92, .902), 10: (48, .979),
             11: (7, .429), 12: (12, .667), 13: (9, 1.0), 14: (4, .75), 16: (4, .75), 17: (26, .692),
             18: (58, .655), 19: (32, .531), 20: (8, .375)}
+LOCAL_TZ = ZoneInfo("America/New_York")  # GSU class time zone
 PREF_WINDOWS = {"In the morning": (6, 10), "Around midday": (11, 14), "In the evening": (17, 21)}
 
 
@@ -89,9 +91,9 @@ def ics_busy(raw, day):
         s, e = ev.decoded("DTSTART"), ev.decoded("DTEND") if ev.get("DTEND") else None
         if not isinstance(s, datetime):  # all-day events do not block time
             continue
-        if s.tzinfo:
-            s = s.astimezone().replace(tzinfo=None)
-        e = (e.astimezone().replace(tzinfo=None) if e is not None and e.tzinfo else e) or s + timedelta(hours=1)
+        if s.tzinfo:  # convert to Eastern time; the cloud server itself runs on UTC
+            s = s.astimezone(LOCAL_TZ).replace(tzinfo=None)
+        e = (e.astimezone(LOCAL_TZ).replace(tzinfo=None) if e is not None and e.tzinfo else e) or s + timedelta(hours=1)
         a = s.hour + s.minute / 60 if s.date() == day else 0
         b = e.hour + e.minute / 60 if e.date() == day else 24
         blocks.append((a, b))
@@ -126,13 +128,13 @@ def fmt(h):
     return (datetime.min + timedelta(hours=h)).strftime("%-I:%M %p")
 
 
-def ics_event(day, s, e):
+def ics_event(day, s, e, kind="20-minute workout"):
     st_ = datetime.combine(day, time.min) + timedelta(hours=s)
     en = datetime.combine(day, time.min) + timedelta(hours=e)
     f = "%Y%m%dT%H%M%S"
     return ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Momentum//EN\r\nBEGIN:VEVENT\r\n"
             f"UID:{st_.strftime(f)}@momentum\r\nDTSTAMP:{datetime.now().strftime(f)}\r\n"
-            f"DTSTART:{st_.strftime(f)}\r\nDTEND:{en.strftime(f)}\r\nSUMMARY:20-minute workout (Momentum)\r\n"
+            f"DTSTART:{st_.strftime(f)}\r\nDTEND:{en.strftime(f)}\r\nSUMMARY:{kind} (Momentum)\r\n"
             "END:VEVENT\r\nEND:VCALENDAR\r\n")
 
 
@@ -148,6 +150,11 @@ st.sidebar.markdown(f"**Model:** logistic regression on 5 night-before features 
 
 if page == "Tonight's check":
     st.title("Tonight's check")
+    st.info("**Try it in 3 steps**  \n"
+            "**1.** Move the sliders to match yesterday: your exercise minutes and steps.  \n"
+            "**2.** Pick the day to plan for. Optional: upload your calendar (.ics) to get slots around your schedule.  \n"
+            "**3.** See tomorrow's risk. If it's high, pick a slot and tap **Approve** to add it to your calendar.  \n"
+            "No calendar? No problem: it uses a sample schedule. Use the menu (top left) for the **Replay** and **Dashboard** pages.")
     st.caption("Only facts known tonight. Nothing about tomorrow itself.")
     left, right = st.columns([1, 1.2], gap="large")
     with left:
@@ -162,6 +169,9 @@ if page == "Tonight's check":
                               help="Google Calendar: Settings > Import & export > Export (unzip it). Apple: File > Export. Outlook: Save Calendar.")
         st.caption("Read only in this session: nothing is saved, and event names are never shown.")
         pref = st.selectbox("I like to work out", ["When Group 7's past workouts went best", *PREF_WINDOWS])
+    def busy_on(day_):
+        return ics_busy(up.getvalue(), day_) if up else sample_busy(day_)
+
     row = {"exercise_yesterday": ex, "steps_yesterday_k": steps, "weekend": int(plan.weekday() >= 5),
            "holiday_week": int(hol), "jan_to_mar": int(jm)}
     p, contrib = risk(model, row)
@@ -185,16 +195,62 @@ if page == "Tonight's check":
                 busy, src = sample_busy(plan), "the sample class schedule (your file could not be read)"
             st.subheader(f"Keep the streak alive on {plan:%A}")
             slots = free_slots(busy, pref)
-            if not slots:
-                st.info("No free 20-minute gap that day.")
+            options, note = [], ""
+            if slots:
+                note = f"Free 20-minute gaps in {src}, with a 15-minute buffer around every event."
+                options = [(plan, s_, e_, why, "20-minute workout") for s_, e_, why in slots]
             else:
-                st.caption(f"Free 20-minute gaps in {src}, with a 15-minute buffer around every event.")
-                pick = st.radio("Choose a slot", range(len(slots)),
-                                format_func=lambda i: f"{fmt(slots[i][0])} to {fmt(slots[i][1])}  ·  {slots[i][2]}")
-                s, e, _ = slots[pick]
-                st.download_button("Approve and add to my calendar", ics_event(plan, s, e),
+                st.warning(f"{plan:%A} is fully booked in {src}: no free 20-minute gap.")
+                quick = free_slots(busy, pref, length=10 / 60, buffer=5 / 60)
+                if quick:
+                    s_, e_, _ = quick[0]
+                    options.append((plan, s_, e_, "a short walk still counts toward the streak", "10-minute walk"))
+                for k in range(1, 7):
+                    nd = plan + timedelta(days=k)
+                    try:
+                        nb = busy_on(nd)
+                    except Exception:
+                        nb = sample_busy(nd)
+                    nxt = free_slots(nb, pref)
+                    if nxt:
+                        s_, e_, why = nxt[0]
+                        options.append((nd, s_, e_, why, "20-minute workout"))
+                        break
+                note = "Here are the best next options."
+                if not options:
+                    st.info("No free time found in the next week. Momentum will try again tomorrow night.")
+            if options:
+                st.caption(note)
+                pick = st.radio("Choose a slot", range(len(options)),
+                                format_func=lambda i: f"{options[i][4]}: {options[i][0]:%a %b %-d}, {fmt(options[i][1])} to {fmt(options[i][2])}  ·  {options[i][3]}")
+                day_, s, e, _, kind = options[pick]
+                st.download_button("Approve and add to my calendar", ics_event(day_, s, e, kind),
                                    file_name="momentum_workout.ics", mime="text/calendar", type="primary")
                 st.caption("Nothing is booked unless you approve. The file opens in Google, Apple or Outlook calendar.")
+        if up:
+            st.divider()
+            st.subheader("Your week at a glance")
+            st.caption("Busy times only, from your calendar. Event names are never read or shown. Teal = best free 20-minute slot each day.")
+            rows, picks = [], []
+            for k in range(7):
+                dd = plan + timedelta(days=k)
+                try:
+                    bl = busy_on(dd)
+                except Exception:
+                    bl = []
+                lab = dd.strftime("%a %b %-d")
+                rows += [{"day": lab, "start": a, "end": b} for a, b in bl]
+                fs = free_slots(bl, pref)
+                if fs:
+                    picks.append({"day": lab, "start": fs[0][0], "end": fs[0][1]})
+            order = [(plan + timedelta(days=k)).strftime("%a %b %-d") for k in range(7)]
+            y = alt.Y("day:N", sort=order, title=None)
+            x = alt.X("start:Q", title="Hour of day", scale=alt.Scale(domain=[5, 22]), axis=alt.Axis(values=list(range(5, 23, 2))))
+            busy_c = alt.Chart(pd.DataFrame(rows or [{"day": order[0], "start": 5, "end": 5}])).mark_bar(color="#C9DCDF", cornerRadius=3).encode(y=y, x=x, x2="end:Q")
+            chart = busy_c
+            if picks:
+                chart = busy_c + alt.Chart(pd.DataFrame(picks)).mark_bar(color=TEAL, cornerRadius=3).encode(y=y, x=x, x2="end:Q")
+            st.altair_chart(chart.properties(height=260), use_container_width=True)
 
 elif page == "Replay a real week":
     st.title("A real week, replayed night by night")
