@@ -1,6 +1,7 @@
 # Momentum: catch the day a strong habit breaks
 
 **Live app:** [momentum-alert.streamlit.app](https://momentum-alert.streamlit.app) ·
+
 MGT 8040 Data Mining, Group 7, Georgia State University, Fall 2026
 
 **Team:** Anusha Bellavara Mallikarjuna · Kriday Kallalathil · Janvee Mavani
