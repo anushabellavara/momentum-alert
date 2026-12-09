@@ -1,9 +1,13 @@
 # Momentum: catch the day a strong habit breaks
 
-**Live app:** [momentum-alert.streamlit.app](https://momentum-alert.streamlit.app) · MGT 8040 Data Mining, Group 7, Georgia State University, Fall 2026
+**Live app:** [momentum-alert.streamlit.app](https://momentum-alert.streamlit.app) ·
+MGT 8040 Data Mining, Group 7, Georgia State University, Fall 2026
+
 **Team:** Anusha Bellavara Mallikarjuna · Kriday Kallalathil · Janvee Mavani
 
-Most fitness apps celebrate your streak. None warn you the night before you break it. Momentum checks tonight whether tomorrow is likely to be a **coasting day** (a day after a strong week when exercise quietly collapses). On a risky day, it finds a free 20-minute slot in your calendar and books it only if you approve.
+Most fitness apps celebrate your streak. None warn you the night before you break it. Momentum checks tonight whether tomorrow is likely to be a 
+
+**coasting day** (a day after a strong week when exercise quietly collapses). On a risky day, it finds a free 20-minute slot in your calendar and books it only if you approve.
 
 ## Key results (1,042 real Apple Watch days)
 | What | Result |
